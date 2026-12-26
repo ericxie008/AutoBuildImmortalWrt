@@ -142,7 +142,7 @@ jobs:
           FILE=$(ls "${OUT_DIR}"/*.img.gz | head -n1)
           FILENAME=$(basename "$FILE")
           KERNEL_TAG=$(echo "$FILENAME" | grep -oP 'k\d+\.\d+\.\d+' || echo "k6.12")
-          TARGET_NAME="immortalwrt-${{ inputs.luci_version }}_n1_btrfs_${KERNEL_TAG}.img.gz"
+          TARGET_NAME="immortalwrt-${{ inputs.luci_version }}_s905d_n1_btrfs_${KERNEL_TAG}.img.gz"
           if [ "$FILENAME" != "$TARGET_NAME" ]; then
             mv "$FILE" "${OUT_DIR}/${TARGET_NAME}"
           fi
