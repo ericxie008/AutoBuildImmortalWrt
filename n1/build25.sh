@@ -8,12 +8,25 @@ echo "Building for profile: ${PROFILE:-generic}"
 echo "Building for ROOTFS_PARTSIZE: ${ROOTFS_PARTSIZE:-1024}"
 echo "INCLUDE_DOCKER=${INCLUDE_DOCKER:-yes}, INCLUDE_PROXY_SUITE=${INCLUDE_PROXY_SUITE:-no}"
 
-# 确保 ImageBuilder 产出 rootfs.tar.gz（保留官方 25.12 原生 .config，避免 6.6 旧配置冲突）
+# 确保 ImageBuilder 仅产出 N1 打包所需的 rootfs.tar.gz（关闭无用的 ext4/squashfs/qcow2/vmdk/efi 镜像以提速 10 倍）
 if grep -q '^# CONFIG_TARGET_ROOTFS_TARGZ is not set' .config; then
     sed -i 's/^# CONFIG_TARGET_ROOTFS_TARGZ is not set/CONFIG_TARGET_ROOTFS_TARGZ=y/' .config
 elif ! grep -q '^CONFIG_TARGET_ROOTFS_TARGZ=y' .config; then
     echo 'CONFIG_TARGET_ROOTFS_TARGZ=y' >> .config
 fi
+for opt in \
+    CONFIG_TARGET_ROOTFS_EXT4FS \
+    CONFIG_TARGET_ROOTFS_SQUASHFS \
+    CONFIG_TARGET_ROOTFS_INITRAMFS \
+    CONFIG_TARGET_ROOTFS_CPIOGZ \
+    CONFIG_GRUB_IMAGES \
+    CONFIG_GRUB_EFI_IMAGES \
+    CONFIG_QCOW2_IMAGES \
+    CONFIG_VMDK_IMAGES \
+    CONFIG_VDI_IMAGES \
+    CONFIG_ISO_IMAGES; do
+    sed -i "s/^${opt}=y/# ${opt} is not set/" .config
+done
 
 mkdir -p /home/build/immortalwrt/packages
 
@@ -86,6 +99,6 @@ fi
 echo "$(date '+%Y-%m-%d %H:%M:%S') - Building N1 25.12 rootfs with packages:"
 echo "$PACKAGES"
 
-make image PROFILE="${PROFILE:-generic}" PACKAGES="$PACKAGES" FILES="/home/build/immortalwrt/files" ROOTFS_PARTSIZE="${ROOTFS_PARTSIZE:-1024}"
+make image PROFILE="${PROFILE:-generic}" PACKAGES="$PACKAGES" FILES="/home/build/immortalwrt/files"
 
 echo "$(date '+%Y-%m-%d %H:%M:%S') - Build completed successfully."
