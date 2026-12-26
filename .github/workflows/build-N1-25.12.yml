@@ -4,17 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       luci_version:
-        description: "选择 ImmortalWrt 25.12 版本（25.12.2 已修复 uhttpd/odhcpd 漏洞）"
+        description: "ImmortalWrt 25.12 版本（填 auto 自动拉取最新 25.12.x，或手动指定如 25.12.2）"
         required: true
-        default: "25.12.2"
-        type: choice
-        options:
-          - 25.12.2
-          - 25.12
-          - 25.12.1
-          - 25.12.0
+        default: "auto"
+        type: string
       openwrt_kernel:
-        description: "选择 N1 打包内核分支（auto_kernel 开启，6.12.y 自动拉取最新 6.12.123+ 修复版）"
+        description: "选择 N1 打包内核分支（auto_kernel 开启，自动拉取该分支最新 flippy 内核）"
         required: true
         default: "6.12.y"
         type: choice
@@ -64,12 +59,38 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-n1-25.12
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Resolve ImmortalWrt 25.12.x version
+        id: resolve_ver
+        run: |
+          set -euo pipefail
+          REQ="${{ inputs.luci_version }}"
+          if [ "$REQ" = "auto" ] || [ "$REQ" = "latest" ]; then
+            VER=$(curl -fsSL --retry 3 "https://hub.docker.com/v2/repositories/immortalwrt/imagebuilder/tags?name=armsr-armv8-openwrt-25.12&page_size=50" \
+              | jq -r '.results[].name' \
+              | grep -E '^armsr-armv8-openwrt-25\.12\.[0-9]+$' \
+              | sed 's/^armsr-armv8-openwrt-//' \
+              | sort -V | tail -n1 || true)
+            if [ -z "$VER" ]; then
+              VER=$(curl -fsSL --retry 3 "https://downloads.immortalwrt.org/releases/" \
+                | grep -oE '25\.12\.[0-9]+/' | tr -d '/' | sort -uV | tail -n1 || true)
+            fi
+            VER="${VER:-25.12.2}"
+          else
+            VER="$REQ"
+          fi
+          echo "✅ Resolved ImmortalWrt version: $VER"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
 
       - name: Set executable permissions
         run: chmod +x "${{ github.workspace }}/n1/build25.sh"
@@ -83,11 +104,13 @@ jobs:
             echo "⚪️ 未启用 luci-app-store"
           fi
 
-      - name: Prepare N1 uci-defaults (skip generic 99-custom.sh)
+      - name: Prepare N1 overlay files (skip generic 99-custom.sh)
         run: |
           mkdir -p "${{ github.workspace }}/n1-files/etc/uci-defaults"
           if [ "${{ inputs.replace_banner }}" = "true" ]; then
+            mkdir -p "${{ github.workspace }}/n1-files/mnt"
             cp n1/99-banner.sh "${{ github.workspace }}/n1-files/etc/uci-defaults/"
+            cp n1/banner "${{ github.workspace }}/n1-files/mnt/banner"
           fi
 
       - name: Building N1 ImmortalWrt 25.12.x rootfs
@@ -97,16 +120,14 @@ jobs:
           docker run --rm -i \
             --user root \
             -v "${{ github.workspace }}/bin:/home/build/immortalwrt/bin" \
-            -v "${{ github.workspace }}/n1-files/etc/uci-defaults:/home/build/immortalwrt/files/etc/uci-defaults" \
+            -v "${{ github.workspace }}/n1-files:/home/build/immortalwrt/files" \
             -v "${{ github.workspace }}/shell:/home/build/immortalwrt/shell" \
-            -v "${{ github.workspace }}/n1/banner:/home/build/immortalwrt/files/mnt/banner" \
             -v "${{ github.workspace }}/n1/build25.sh:/home/build/immortalwrt/build.sh" \
             -e PROFILE="generic" \
             -e INCLUDE_DOCKER="${{ inputs.include_docker }}" \
             -e INCLUDE_PROXY_SUITE="${{ inputs.include_proxy_suite }}" \
-            -e ROOTFS_PARTSIZE="${{ inputs.rootfs_partsize }}" \
             -e GITHUB_TOKEN="${{ secrets.GITHUB_TOKEN }}" \
-            "immortalwrt/imagebuilder:armsr-armv8-openwrt-${{ inputs.luci_version }}" \
+            "immortalwrt/imagebuilder:armsr-armv8-openwrt-${{ steps.resolve_ver.outputs.version }}" \
             /bin/bash /home/build/immortalwrt/build.sh
 
       - name: Locate rootfs.tar.gz
@@ -135,38 +156,64 @@ jobs:
           builder_name: ${{ inputs.builder_name }}
 
       - name: Rename packaged .img.gz and prepare release notes
+        id: prep_release
         run: |
           set -euo pipefail
+          VER="${{ steps.resolve_ver.outputs.version }}"
           OUT_DIR="${PACKAGED_OUTPUTPATH}"
           sudo chown -R "$(id -u):$(id -g)" "${OUT_DIR}"
           FILE=$(ls "${OUT_DIR}"/*.img.gz | head -n1)
           FILENAME=$(basename "$FILE")
           KERNEL_TAG=$(echo "$FILENAME" | grep -oP 'k\d+\.\d+\.\d+' || echo "k6.12")
-          TARGET_NAME="immortalwrt-${{ inputs.luci_version }}_s905d_n1_btrfs_${KERNEL_TAG}.img.gz"
+          TARGET_NAME="immortalwrt-${VER}_s905d_n1_btrfs_${KERNEL_TAG}.img.gz"
           if [ "$FILENAME" != "$TARGET_NAME" ]; then
             mv "$FILE" "${OUT_DIR}/${TARGET_NAME}"
           fi
           (cd "${OUT_DIR}" && sha256sum "${TARGET_NAME}" > "${TARGET_NAME}.sha256")
-          cat <<EOF > "${{ github.workspace }}/release-n1-25.12.md"
-          ## Phicomm N1 — ImmortalWrt ${{ inputs.luci_version }} (APK)
+          IMG_SHA=$(awk '{print $1}' "${OUT_DIR}/${TARGET_NAME}.sha256")
+          IMG_SIZE=$(du -h "${OUT_DIR}/${TARGET_NAME}" | awk '{print $1}')
 
-          - **系统版本**: ImmortalWrt \`${{ inputs.luci_version }}\`（已包含 \`uhttpd 2026.11.05\` / \`odhcpd 2026.06.29\` 安全修复）
+          cat <<EOF > "${{ github.workspace }}/release-n1-25.12.md"
+          ## Phicomm N1 — ImmortalWrt ${VER} (APK 精简版)
+
+          - **系统版本**: ImmortalWrt \`${VER}\`
           - **内核版本**: \`${KERNEL_TAG}\`（\`ophub/kernel\` \`kernel_flippy\` 最新版）
           - **Docker 集成**: \`${{ inputs.include_docker }}\`
           - **传统代理插件**: \`${{ inputs.include_proxy_suite }}\`（默认精简以配合 LanGate）
-          - **预装组件**: \`luci-app-amlogic\`（晶晨宝盒）、\`banip\`、\`natmap\`、\`openlist\`、\`acme\`（含 \`acme-acmesh-dnsapi\`）、\`ttyd\`、\`diskman\`、\`filemanager\`、\`filebrowser-go\`、\`kmod-nft-tproxy\`、\`kmod-nft-socket\`、\`kmod-tun\`、\`ip-full\`、\`socat\`、\`ethtool\`
-          - **构建产物**: \`${TARGET_NAME}\`
+          - **精简特性**: 已移除未用的板载 Wi-Fi（\`wpad\`/\`brcmfmac\`）、\`ttyd\`、\`banip\`、\`filebrowser-go\`、\`socat\` 及通用 \`99-custom.sh\`，保留纯净网络与防火墙配置
+          - **预装组件**: \`luci-app-amlogic\`（晶晨宝盒）、\`natmap\`、\`openlist\`、\`acme\`（含 \`acme-acmesh-dnsapi\`）、\`diskman\`、\`filemanager\`、\`argon\`、\`luci-compat\`、\`kmod-nft-tproxy\`、\`kmod-nft-socket\`、\`kmod-tun\`、\`ip-full\`、\`jq\`、\`bash\`、\`ethtool\`
+          - **构建产物**: \`${TARGET_NAME}\`（${IMG_SIZE}）
+          - **SHA256**: \`${IMG_SHA}\`
           EOF
+
+          echo "target_name=${TARGET_NAME}" >> "$GITHUB_OUTPUT"
+          echo "out_dir=${OUT_DIR}" >> "$GITHUB_OUTPUT"
           ls -lh "${OUT_DIR}"
 
-      - name: Upload firmware to GitHub Releases
-        uses: softprops/action-gh-release@v2.2.1
-        with:
-          tag_name: phicomm-n1-25.12
-          name: "ImmortalWrt 25.12 for Phicomm N1"
-          body_path: ${{ github.workspace }}/release-n1-25.12.md
-          files: |
-            ${{ env.PACKAGED_OUTPUTPATH }}/*.img.gz
-            ${{ env.PACKAGED_OUTPUTPATH }}/*.sha256
+      - name: Publish to GitHub Releases and prune stale assets
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="phicomm-n1-25.12"
+          TITLE="ImmortalWrt 25.12 for Phicomm N1"
+          NOTES="${{ github.workspace }}/release-n1-25.12.md"
+          OUT_DIR="${{ steps.prep_release.outputs.out_dir }}"
+          TARGET_NAME="${{ steps.prep_release.outputs.target_name }}"
+          IMG_PATH="${OUT_DIR}/${TARGET_NAME}"
+          SHA_PATH="${OUT_DIR}/${TARGET_NAME}.sha256"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # 先上传新资产再删旧资产，保证零空窗期
+            gh release upload "$TAG" "$IMG_PATH" "$SHA_PATH" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file "$NOTES"
+            OLD_ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            for asset in $OLD_ASSETS; do
+              if [ "$asset" != "$TARGET_NAME" ] && [ "$asset" != "${TARGET_NAME}.sha256" ]; then
+                echo "🧹 Cleaning stale release asset: $asset"
+                gh release delete-asset "$TAG" "$asset" -y
+              fi
+            done
+          else
+            gh release create "$TAG" "$IMG_PATH" "$SHA_PATH" --title "$TITLE" --notes-file "$NOTES"
+          fi

@@ -1,11 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
-# ImmortalWrt 25.12.x (APK) N1 rootfs 构建脚本
+# ImmortalWrt 25.12.x (APK) N1 精简版 rootfs 构建脚本
 source shell/apk-custom-packages.sh
 echo "第三方 APK 软件包: ${CUSTOM_PACKAGES:-<none>}"
 echo "Building for profile: ${PROFILE:-generic}"
-echo "Building for ROOTFS_PARTSIZE: ${ROOTFS_PARTSIZE:-1024}"
 echo "INCLUDE_DOCKER=${INCLUDE_DOCKER:-yes}, INCLUDE_PROXY_SUITE=${INCLUDE_PROXY_SUITE:-no}"
 
 # 确保 ImageBuilder 仅产出 N1 打包所需的 rootfs.tar.gz（关闭无用的 ext4/squashfs/qcow2/vmdk/efi 镜像以提速 10 倍）
@@ -61,22 +60,20 @@ ls -lah /home/build/immortalwrt/packages/
 echo "查看 repositories 信息:"
 cat repositories || true
 
-# 组装 N1 25.12 固件包列表
+# 组装 N1 25.12 精简固件包列表（不含 Wi-Fi/ttyd/banip/filebrowser-go/socat 等未用组件）
 PACKAGES=""
-# 基础工具与 LanGate 透明代理依赖
-PACKAGES="$PACKAGES curl fdisk ip-full socat ethtool ca-bundle ca-certificates openssh-sftp-server"
+# 基础工具、脚本依赖与 LanGate 透明代理依赖
+PACKAGES="$PACKAGES bash curl jq fdisk ip-full ethtool ca-bundle ca-certificates openssh-sftp-server"
 PACKAGES="$PACKAGES kmod-nft-tproxy kmod-nft-socket kmod-tun"
-# N1 无线与晶晨宝盒所需 Perl 组件
-PACKAGES="$PACKAGES kmod-brcmfmac wpad-basic-mbedtls iw iwinfo"
+# 晶晨宝盒与 balethirq 所需 Perl 组件
 PACKAGES="$PACKAGES perlbase-base perlbase-file perlbase-time perlbase-utf8 perlbase-xsloader"
-# LuCI 常用中文组件与主题
-PACKAGES="$PACKAGES luci-i18n-base-zh-cn luci-i18n-firewall-zh-cn luci-i18n-package-manager-zh-cn"
-PACKAGES="$PACKAGES luci-i18n-diskman-zh-cn luci-i18n-ttyd-zh-cn"
-PACKAGES="$PACKAGES luci-i18n-filemanager-zh-cn luci-i18n-filebrowser-go-zh-cn"
+# LuCI 常用中文组件、Lua 兼容层与 Argon 主题
+PACKAGES="$PACKAGES luci-compat luci-i18n-base-zh-cn luci-i18n-firewall-zh-cn luci-i18n-package-manager-zh-cn"
+PACKAGES="$PACKAGES luci-i18n-diskman-zh-cn luci-i18n-filemanager-zh-cn"
 PACKAGES="$PACKAGES luci-theme-argon luci-app-argon-config luci-i18n-argon-config-zh-cn"
-# N1 常用网络/服务插件（均来自 ImmortalWrt 25.12 官方源）
-PACKAGES="$PACKAGES luci-i18n-banip-zh-cn luci-i18n-natmap-zh-cn luci-i18n-acme-zh-cn acme-acmesh-dnsapi luci-i18n-openlist-zh-cn"
-# 晶晨宝盒（写入 eMMC 与在线换核必备）
+# N1 核心网络/服务插件（均来自 ImmortalWrt 25.12 官方源）
+PACKAGES="$PACKAGES luci-i18n-natmap-zh-cn luci-i18n-acme-zh-cn acme-acmesh-dnsapi luci-i18n-openlist-zh-cn"
+# 晶晨宝盒（写入 eMMC 与在线换核/更新固件必备）
 PACKAGES="$PACKAGES luci-app-amlogic luci-i18n-amlogic-zh-cn"
 
 # 可选 Docker 支持
