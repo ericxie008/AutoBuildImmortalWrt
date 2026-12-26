@@ -169,8 +169,8 @@ jobs:
           if [ "$FILENAME" != "$TARGET_NAME" ]; then
             mv "$FILE" "${OUT_DIR}/${TARGET_NAME}"
           fi
-          (cd "${OUT_DIR}" && sha256sum "${TARGET_NAME}" > "${TARGET_NAME}.sha256")
-          IMG_SHA=$(awk '{print $1}' "${OUT_DIR}/${TARGET_NAME}.sha256")
+          (cd "${OUT_DIR}" && sha256sum "${TARGET_NAME}" > "sha256sums")
+          IMG_SHA=$(awk '{print $1}' "${OUT_DIR}/sha256sums")
           IMG_SIZE=$(du -h "${OUT_DIR}/${TARGET_NAME}" | awk '{print $1}')
 
           cat <<EOF > "${{ github.workspace }}/release-n1-25.12.md"
@@ -201,15 +201,15 @@ jobs:
           OUT_DIR="${{ steps.prep_release.outputs.out_dir }}"
           TARGET_NAME="${{ steps.prep_release.outputs.target_name }}"
           IMG_PATH="${OUT_DIR}/${TARGET_NAME}"
-          SHA_PATH="${OUT_DIR}/${TARGET_NAME}.sha256"
+          SHA_PATH="${OUT_DIR}/sha256sums"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            # 先上传新资产再删旧资产，保证零空窗期
+            # 先上传新资产再删旧资产，保证零空窗期（校验文件固定命名 sha256sums，避免干扰晶晨宝盒正则匹配 .img.gz）
             gh release upload "$TAG" "$IMG_PATH" "$SHA_PATH" --clobber
             gh release edit "$TAG" --title "$TITLE" --notes-file "$NOTES"
             OLD_ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name')
             for asset in $OLD_ASSETS; do
-              if [ "$asset" != "$TARGET_NAME" ] && [ "$asset" != "${TARGET_NAME}.sha256" ]; then
+              if [ "$asset" != "$TARGET_NAME" ] && [ "$asset" != "sha256sums" ]; then
                 echo "🧹 Cleaning stale release asset: $asset"
                 gh release delete-asset "$TAG" "$asset" -y
               fi
