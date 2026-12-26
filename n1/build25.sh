@@ -75,7 +75,7 @@ PACKAGES="$PACKAGES luci-i18n-diskman-zh-cn luci-i18n-ttyd-zh-cn"
 PACKAGES="$PACKAGES luci-i18n-filemanager-zh-cn luci-i18n-filebrowser-go-zh-cn"
 PACKAGES="$PACKAGES luci-theme-argon luci-app-argon-config luci-i18n-argon-config-zh-cn"
 # N1 常用网络/服务插件（均来自 ImmortalWrt 25.12 官方源）
-PACKAGES="$PACKAGES luci-i18n-banip-zh-cn luci-i18n-natmap-zh-cn luci-i18n-acme-zh-cn luci-i18n-openlist-zh-cn"
+PACKAGES="$PACKAGES luci-i18n-banip-zh-cn luci-i18n-natmap-zh-cn luci-i18n-acme-zh-cn acme-acmesh-dnsapi luci-i18n-openlist-zh-cn"
 # 晶晨宝盒（写入 eMMC 与在线换核必备）
 PACKAGES="$PACKAGES luci-app-amlogic luci-i18n-amlogic-zh-cn"
 

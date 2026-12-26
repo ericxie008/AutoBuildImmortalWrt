@@ -139,7 +139,7 @@ jobs:
           FILE=$(ls "${OUT_DIR}"/*.img.gz | head -n1)
           FILENAME=$(basename "$FILE")
           KERNEL_TAG=$(echo "$FILENAME" | grep -oP 'k\d+\.\d+\.\d+' || echo "k6.12")
-          TARGET_NAME="immortalwrt-${{ inputs.luci_version }}-phicomm-n1-btrfs-${KERNEL_TAG}.img.gz"
+          TARGET_NAME="immortalwrt-${{ inputs.luci_version }}_n1_btrfs_${KERNEL_TAG}.img.gz"
           if [ "$FILENAME" != "$TARGET_NAME" ]; then
             mv "$FILE" "${OUT_DIR}/${TARGET_NAME}"
           fi
@@ -151,7 +151,7 @@ jobs:
           - **内核版本**: \`${KERNEL_TAG}\`（\`ophub/kernel\` \`kernel_flippy\` 最新版）
           - **Docker 集成**: \`${{ inputs.include_docker }}\`
           - **传统代理插件**: \`${{ inputs.include_proxy_suite }}\`（默认精简以配合 LanGate）
-          - **预装组件**: \`luci-app-amlogic\`（晶晨宝盒）、\`banip\`、\`natmap\`、\`openlist\`、\`acme\`、\`ttyd\`、\`diskman\`、\`filemanager\`、\`filebrowser-go\`、\`kmod-nft-tproxy\`、\`kmod-nft-socket\`、\`kmod-tun\`、\`ip-full\`、\`socat\`、\`ethtool\`
+          - **预装组件**: \`luci-app-amlogic\`（晶晨宝盒）、\`banip\`、\`natmap\`、\`openlist\`、\`acme\`（含 \`acme-acmesh-dnsapi\`）、\`ttyd\`、\`diskman\`、\`filemanager\`、\`filebrowser-go\`、\`kmod-nft-tproxy\`、\`kmod-nft-socket\`、\`kmod-tun\`、\`ip-full\`、\`socat\`、\`ethtool\`
           - **构建产物**: \`${TARGET_NAME}\`
           EOF
           ls -lh "${OUT_DIR}"
